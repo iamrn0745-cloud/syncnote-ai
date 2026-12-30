@@ -4,14 +4,15 @@ export default function Editor({
   isSidebarCollapsed,
   setIsSidebarCollapsed,
   activeNoteId,
-  hasUnsavedChanges,
+  saveStatus,
+  onRetry,
+  deleting,
   titleRef,
   contentRef,
   title,
   content,
   handleTitleChange,
   handleContentChange,
-  setContent,
   handleCreateNote,
   isCreating,
 }) {
@@ -67,17 +68,18 @@ export default function Editor({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {hasUnsavedChanges && (
-              <span className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1 animate-pulse-soft">
-                <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                Saving...
+          <div role="status" className="flex items-center gap-2">
+            {activeNoteId && saveStatus === 'failed' && (
+              <span className="text-xs text-red-600 dark:text-red-400">
+                Save failed ? <button type="button" disabled={deleting} className="underline focus-ring" onClick={onRetry}>Retry</button>
               </span>
             )}
-            {!hasUnsavedChanges && activeNoteId && (
-              <span className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
+            {activeNoteId && saveStatus !== 'failed' && (
+              <span className={`text-xs flex items-center gap-1 ${saveStatus === 'saved'
+                ? 'text-green-600 dark:text-green-400'
+                : 'text-amber-600 dark:text-amber-400'} ${saveStatus === 'saving' ? 'animate-pulse-soft' : ''}`}>
                 <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                Saved
+                {saveStatus === 'saved' ? 'Saved' : saveStatus === 'saving' ? 'Saving...' : 'Unsaved changes'}
               </span>
             )}
           </div>
@@ -92,7 +94,8 @@ export default function Editor({
                 ref={titleRef}
                 type="text"
                 value={title}
-                onChange={handleTitleChange}
+                readOnly={deleting}
+                onChange={(event) => handleTitleChange(event.target.value)}
                 placeholder="Untitled Note"
                 className="w-full bg-transparent border-none outline-none text-3xl font-semibold text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:ring-0 transition-colors duration-150"
                 aria-label="Note title"
@@ -105,7 +108,8 @@ export default function Editor({
               <textarea
                 ref={contentRef}
                 value={content}
-                onChange={handleContentChange}
+                readOnly={deleting}
+                onChange={(event) => handleContentChange(event.target.value)}
                 placeholder="Start writing..."
                 className="w-full max-w-3xl mx-auto h-full min-h-[400px] bg-transparent border-none outline-none resize-none text-base leading-relaxed text-neutral-800 dark:text-neutral-200 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 font-sans focus:ring-0 selection:bg-blue-500/20"
                 aria-label="Note content"
@@ -116,7 +120,8 @@ export default function Editor({
 
             <FormattingToolbar
               contentRef={contentRef}
-              setContent={setContent}
+              onChange={handleContentChange}
+              disabled={deleting}
             />
           </>
         ) : (

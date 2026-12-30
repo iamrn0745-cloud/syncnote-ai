@@ -3,36 +3,31 @@
 import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
-
-const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-const API_BASE = `${API_ORIGIN.replace(/\/+$/, '')}/api/notes`;
+import useAutoSave from './hooks/useAutoSave';
+import { API_BASE } from './notesApi.mjs';
 
 export default function Workspace() {
   const [notes, setNotes] = useState([]);
-  const [activeNoteId, setActiveNoteId] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const activeNote = notes.find((note) => note._id === selectedId) ?? notes[0];
+  const activeNoteId = activeNote?._id;
+  const autosave = useAutoSave(setNotes, activeNoteId);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(null);
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const titleRef = useRef(null);
   const contentRef = useRef(null);
+  const focusAfterCreate = useRef(null);
 
-  const setActiveNote = (note) => {
-    setActiveNoteId(note._id);
-    setTitle(note.title || '');
-    setContent(note.content || '');
-    setHasUnsavedChanges(false);
-  };
+  const setActiveNote = (note) => setSelectedId(note._id);
 
-  const onNotesLoaded = useEffectEvent((data) => {
-    // A note may have been created while the initial request was in flight.
-    const localIds = new Set(notes.map((note) => note._id));
-    setNotes([...notes, ...data.filter((note) => !localIds.has(note._id))]);
-    if (!activeNoteId && data.length) setActiveNote(data[0]);
-  });
+  useEffect(() => {
+    if (activeNoteId && focusAfterCreate.current === activeNoteId) {
+      titleRef.current?.focus();
+      focusAfterCreate.current = null;
+    }
+  }, [activeNoteId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,7 +38,11 @@ export default function Workspace() {
         const res = await fetch(API_BASE, { signal });
         if (!res.ok) throw new Error('Failed to fetch notes');
         const data = await res.json();
-        if (!signal.aborted) onNotesLoaded(data);
+        if (signal.aborted) return;
+        setNotes((current) => {
+          const localIds = new Set(current.map((note) => note._id));
+          return [...current, ...data.filter((note) => !localIds.has(note._id))];
+        });
       } catch (err) {
         if (!signal.aborted) console.error('Fetch notes error:', err);
       } finally {
@@ -57,6 +56,7 @@ export default function Workspace() {
 
   const handleCreateNote = async () => {
     if (isCreating) return;
+    autosave.flush();
     setIsCreating(true);
     try {
       const res = await fetch(API_BASE, {
@@ -66,10 +66,10 @@ export default function Workspace() {
       });
       if (!res.ok) throw new Error('Failed to create note');
       const newNote = await res.json();
+      focusAfterCreate.current = newNote._id;
       setNotes((prev) => [newNote, ...prev.filter((n) => n._id !== newNote._id)]);
       setActiveNote(newNote);
       setIsSidebarCollapsed(false);
-      setTimeout(() => titleRef.current?.focus(), 50);
     } catch (err) {
       console.error('Create note error:', err);
     } finally {
@@ -80,65 +80,16 @@ export default function Workspace() {
   const handleDeleteNote = async (id) => {
     setIsDeleting(id);
     try {
-      const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete note');
+      await autosave.remove(id, async () => {
+        const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Failed to delete note');
+      });
       setNotes((prev) => prev.filter((n) => n._id !== id));
-      if (activeNoteId === id) {
-        const remaining = notes.filter((n) => n._id !== id);
-        if (remaining.length > 0) {
-          setActiveNote(remaining[0]);
-        } else {
-          setActiveNoteId(null);
-          setTitle('');
-          setContent('');
-          setHasUnsavedChanges(false);
-        }
-      }
+      setSelectedId((current) => current === id ? null : current);
     } catch (err) {
       console.error('Delete note error:', err);
     } finally {
       setIsDeleting(null);
-    }
-  };
-
-  const handleTitleChange = (e) => {
-    const newTitle = e.target.value || 'Untitled Note';
-    setTitle(newTitle);
-    setHasUnsavedChanges(true);
-    clearTimeout(titleRef.current?.dataset.saveTimer);
-    titleRef.current.dataset.saveTimer = setTimeout(
-      () => saveActiveNote(newTitle, content),
-      800,
-    );
-  };
-
-  const handleContentChange = (e) => {
-    const newContent = e.target.value;
-    setContent(newContent);
-    setHasUnsavedChanges(true);
-    clearTimeout(contentRef.current?.dataset.saveTimer);
-    contentRef.current.dataset.saveTimer = setTimeout(
-      () => saveActiveNote(title, newContent),
-      800,
-    );
-  };
-
-  const saveActiveNote = async (newTitle, newContent) => {
-    if (!activeNoteId) return;
-    try {
-      const res = await fetch(`${API_BASE}/${activeNoteId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: newTitle, content: newContent }),
-      });
-      if (!res.ok) throw new Error('Failed to save note');
-      const updated = await res.json();
-      setNotes((prev) =>
-        prev.map((n) => (n._id === activeNoteId ? updated : n)),
-      );
-      setHasUnsavedChanges(false);
-    } catch (err) {
-      console.error('Save note error:', err);
     }
   };
 
@@ -259,14 +210,15 @@ export default function Workspace() {
         isSidebarCollapsed={isSidebarCollapsed}
         setIsSidebarCollapsed={setIsSidebarCollapsed}
         activeNoteId={activeNoteId}
-        hasUnsavedChanges={hasUnsavedChanges}
+        saveStatus={activeNote?.saveStatus ?? 'saved'}
+        onRetry={autosave.retry}
+        deleting={isDeleting === activeNoteId}
         titleRef={titleRef}
         contentRef={contentRef}
-        title={title}
-        content={content}
-        handleTitleChange={handleTitleChange}
-        handleContentChange={handleContentChange}
-        setContent={setContent}
+        title={activeNote?.title ?? ''}
+        content={activeNote?.content ?? ''}
+        handleTitleChange={(title) => autosave.edit(activeNote, { title })}
+        handleContentChange={(content) => autosave.edit(activeNote, { content })}
         handleCreateNote={handleCreateNote}
         isCreating={isCreating}
       />
