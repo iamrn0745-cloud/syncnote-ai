@@ -1,9 +1,10 @@
+import { Bold, Heading1, Heading2 } from 'lucide-react';
 import { flushSync } from 'react-dom';
 
 const formats = [
-  { label: 'Bold', prefix: '**', suffix: '**' },
-  { label: 'H1', prefix: '# ' },
-  { label: 'H2', prefix: '## ' },
+  { label: 'Bold', icon: Bold, prefix: '**', suffix: '**' },
+  { label: 'H1', icon: Heading1, prefix: '# ' },
+  { label: 'H2', icon: Heading2, prefix: '## ' },
 ];
 
 export default function FormattingToolbar({ contentRef, onChange, disabled }) {
@@ -18,21 +19,15 @@ export default function FormattingToolbar({ contentRef, onChange, disabled }) {
   }
 
   return (
-    <div className="px-6 lg:px-10 py-3 border-t border-neutral-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur-sm shrink-0">
-      <div className="flex items-center gap-1 max-w-3xl mx-auto">
-        {formats.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            disabled={disabled}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => format(item)}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors focus-ring"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+    <div className="formatting" role="group" aria-label="Text formatting">
+      {formats.map((item) => (
+        <button key={item.label} type="button" aria-label={item.label} disabled={disabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => format(item)}>
+          <item.icon size={19} />
+          <span className="tip" aria-hidden="true">{item.label}</span>
+        </button>
+      ))}
     </div>
   );
 }

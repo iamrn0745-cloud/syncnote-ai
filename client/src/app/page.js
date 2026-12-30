@@ -1,10 +1,18 @@
 'use client';
 
-import { useState, useEffect, useEffectEvent, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
 import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import useAutoSave from './hooks/useAutoSave';
 import { API_BASE } from './notesApi.mjs';
+
+const mobileQuery = '(max-width: 767px)';
+const isMobile = () => window.matchMedia(mobileQuery).matches;
+function subscribeViewport(update) {
+  const media = window.matchMedia(mobileQuery);
+  media.addEventListener('change', update);
+  return () => media.removeEventListener('change', update);
+}
 
 export default function Workspace() {
   const [notes, setNotes] = useState([]);
@@ -12,7 +20,15 @@ export default function Workspace() {
   const activeNote = notes.find((note) => note._id === selectedId) ?? notes[0];
   const activeNoteId = activeNote?._id;
   const autosave = useAutoSave(setNotes, activeNoteId);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const mobile = useSyncExternalStore(subscribeViewport, isMobile, () => false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const sidebarOpen = mobile ? drawer : !collapsed;
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [actionError, setActionError] = useState('');
+  const openRef = useRef(null);
+  const closeRef = useRef(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(null);
@@ -20,7 +36,32 @@ export default function Workspace() {
   const contentRef = useRef(null);
   const focusAfterCreate = useRef(null);
 
-  const setActiveNote = (note) => setSelectedId(note._id);
+  function setActiveNote(note) {
+    setSelectedId(note._id);
+    setDrawer(false);
+    if (mobile && !focusAfterCreate.current) {
+      requestAnimationFrame(() => openRef.current?.focus());
+    }
+  }
+
+  function toggleSidebar() {
+    if (mobile) setDrawer(!drawer);
+    else setCollapsed(!collapsed);
+    const target = sidebarOpen ? openRef : closeRef;
+    requestAnimationFrame(() => target.current?.focus());
+  }
+
+  function retryLoad() {
+    setLoadFailed(false);
+    setIsLoading(true);
+    setAttempt((value) => value + 1);
+  }
+
+  useEffect(() => {
+    if (!actionError) return;
+    const timeout = setTimeout(() => setActionError(''), 5000);
+    return () => clearTimeout(timeout);
+  }, [actionError]);
 
   useEffect(() => {
     if (activeNoteId && focusAfterCreate.current === activeNoteId) {
@@ -43,8 +84,8 @@ export default function Workspace() {
           const localIds = new Set(current.map((note) => note._id));
           return [...current, ...data.filter((note) => !localIds.has(note._id))];
         });
-      } catch (err) {
-        if (!signal.aborted) console.error('Fetch notes error:', err);
+      } catch {
+        if (!signal.aborted) setLoadFailed(true);
       } finally {
         if (!signal.aborted) setIsLoading(false);
       }
@@ -52,10 +93,11 @@ export default function Workspace() {
 
     fetchNotes();
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   const handleCreateNote = async () => {
     if (isCreating) return;
+    setActionError('');
     autosave.flush();
     setIsCreating(true);
     try {
@@ -69,15 +111,16 @@ export default function Workspace() {
       focusAfterCreate.current = newNote._id;
       setNotes((prev) => [newNote, ...prev.filter((n) => n._id !== newNote._id)]);
       setActiveNote(newNote);
-      setIsSidebarCollapsed(false);
-    } catch (err) {
-      console.error('Create note error:', err);
+      setCollapsed(false);
+    } catch {
+      setActionError('Could not create the note. Try again.');
     } finally {
       setIsCreating(false);
     }
   };
 
   const handleDeleteNote = async (id) => {
+    setActionError('');
     setIsDeleting(id);
     try {
       await autosave.remove(id, async () => {
@@ -86,13 +129,16 @@ export default function Workspace() {
       });
       setNotes((prev) => prev.filter((n) => n._id !== id));
       setSelectedId((current) => current === id ? null : current);
-    } catch (err) {
-      console.error('Delete note error:', err);
+    } catch {
+      setActionError('Could not delete the note. Try again.');
     } finally {
       setIsDeleting(null);
     }
   };
 
+  const onToggle = useEffectEvent((escape) => {
+    if (!escape || sidebarOpen) toggleSidebar();
+  });
   const onCreateShortcut = useEffectEvent(() => handleCreateNote());
 
   useEffect(() => {
@@ -103,10 +149,10 @@ export default function Workspace() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'b') {
         e.preventDefault();
-        setIsSidebarCollapsed((prev) => !prev);
+        onToggle(false);
       }
       if (e.key === 'Escape') {
-        setIsSidebarCollapsed(true);
+        onToggle(true);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -114,91 +160,20 @@ export default function Workspace() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 transition-colors duration-200">
-      <style jsx global>{`
-        * {
-          scrollbar-width: thin;
-          scrollbar-color: theme('colors.neutral.300') transparent;
-        }
-        *::-webkit-scrollbar {
-          width: 6px;
-          height: 6px;
-        }
-        *::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        *::-webkit-scrollbar-thumb {
-          background: theme('colors.neutral.300');
-          border-radius: 3px;
-          border: 2px solid transparent;
-          background-clip: content-box;
-        }
-        *::-webkit-scrollbar-thumb:hover {
-          background: theme('colors.neutral.400');
-        }
-        .dark *::-webkit-scrollbar-thumb {
-          background: theme('colors.neutral.600');
-        }
-        .dark *::-webkit-scrollbar-thumb:hover {
-          background: theme('colors.neutral.500');
-        }
-        @keyframes slideIn {
-          from {
-            opacity: 0;
-            transform: translateX(-8px);
-          }
-          to {
-            opacity: 1;
-            transform: translateX(0);
-          }
-        }
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-        @keyframes pulseSoft {
-          0%,
-          100% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 0.5;
-          }
-        }
-        .animate-slide-in {
-          animation: slideIn 0.25s ease-out forwards;
-        }
-        .animate-fade-in {
-          animation: fadeIn 0.2s ease-out forwards;
-        }
-        .animate-pulse-soft {
-          animation: pulseSoft 1.5s ease-in-out infinite;
-        }
-        .focus-ring:focus-visible {
-          outline: none;
-          box-shadow:
-            0 0 0 2px theme('colors.blue.500'),
-            0 0 0 4px theme('colors.white');
-        }
-        .dark .focus-ring:focus-visible {
-          box-shadow:
-            0 0 0 2px theme('colors.blue.500'),
-            0 0 0 4px theme('colors.neutral.900');
-        }
-        .text-balance {
-          text-wrap: balance;
-        }
-      `}</style>
-
+    <div className="workspace" data-open={sidebarOpen}>
+      {mobile && sidebarOpen && (
+        <div className="scrim" aria-hidden="true" onClick={toggleSidebar} />
+      )}
+      {actionError && <div className="action-error" role="alert">{actionError}</div>}
       <Sidebar
+        closeRef={closeRef}
+        loadFailed={loadFailed}
+        retryLoad={retryLoad}
         notes={notes}
         activeNoteId={activeNoteId}
-        isSidebarCollapsed={isSidebarCollapsed}
-        setIsSidebarCollapsed={setIsSidebarCollapsed}
+        open={sidebarOpen}
+        mobile={mobile}
+        toggleSidebar={toggleSidebar}
         isCreating={isCreating}
         isDeleting={isDeleting}
         isLoading={isLoading}
@@ -207,8 +182,14 @@ export default function Workspace() {
         handleDeleteNote={handleDeleteNote}
       />
       <Editor
-        isSidebarCollapsed={isSidebarCollapsed}
-        setIsSidebarCollapsed={setIsSidebarCollapsed}
+        open={sidebarOpen}
+        mobile={mobile}
+        openRef={openRef}
+        toggleSidebar={toggleSidebar}
+        isLoading={isLoading}
+        loadFailed={loadFailed}
+        retryLoad={retryLoad}
+        createdAt={activeNote?.createdAt}
         activeNoteId={activeNoteId}
         saveStatus={activeNote?.saveStatus ?? 'saved'}
         onRetry={autosave.retry}
