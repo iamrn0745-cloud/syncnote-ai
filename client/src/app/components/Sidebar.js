@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Layers, PanelLeftClose, Plus, LoaderCircle, X } from 'lucide-react';
+import { Layers, PanelLeftClose, Plus, LoaderCircle, Settings, X } from 'lucide-react';
 import NoteRow from './NoteRow';
 
 export default function Sidebar({
   notes, activeNoteId, open, mobile, closeRef, toggleSidebar,
   isCreating, isDeleting, isLoading, loadFailed, retryLoad,
-  setActiveNote, handleCreateNote, handleDeleteNote,
+  setActiveNote, handleCreateNote, handleDeleteNote, onSettings,
 }) {
   const [now, setNow] = useState(null);
   useEffect(() => {
@@ -70,8 +70,10 @@ export default function Sidebar({
             </ul>
           )}
         </div>
-        <div className="shortcuts">
-          <span>Toggle sidebar</span><kbd>Ctrl</kbd><kbd>B</kbd>
+        <div className="sidebar-footer">
+          <button className="settings-trigger" aria-label="Settings" aria-haspopup="dialog" onClick={onSettings}>
+            <Settings size={17} /> Settings <kbd aria-hidden="true">Ctrl ,</kbd>
+          </button>
         </div>
       </div>
     </aside>

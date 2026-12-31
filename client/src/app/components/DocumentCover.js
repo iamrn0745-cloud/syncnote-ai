@@ -57,13 +57,13 @@ function Control({ label, children, ...props }) {
   );
 }
 
-export default memo(function DocumentCover({ noteId }) {
+export default memo(function DocumentCover({ noteId, paused }) {
   const { cover, playing, update } = useCoverPreferences(noteId);
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const swipe = useRef(null);
   const dismiss = useCallback(() => setOpen(false), []);
-  const reduced = useSyncExternalStore(subscribe, reducedMotion, pausedOnServer);
+  const reduced = useSyncExternalStore(subscribe, reducedMotion, pausedOnServer) || paused;
   const invisible = useSyncExternalStore(subscribe, hidden, pausedOnServer);
   const rotating = playing && !reduced && !invisible && !open && !!cover;
 
@@ -112,7 +112,7 @@ export default memo(function DocumentCover({ noteId }) {
             ))}
           </div>
           <Control className="cover-control playback" disabled={reduced}
-            label={reduced ? 'Rotation off for reduced motion' : playing ? 'Pause rotation' : 'Play rotation'}
+            label={reduced ? 'Rotation paused by workspace settings' : playing ? 'Pause rotation' : 'Play rotation'}
             onClick={() => update(cover, !playing)}>
             {playing && !reduced ? <Pause /> : <Play />}
           </Control>

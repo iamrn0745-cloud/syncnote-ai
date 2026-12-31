@@ -1,7 +1,8 @@
 import {
   CalendarDays, ChevronRight, CloudCheck, CloudOff, FilePenLine, FolderOpen,
-  LoaderCircle, PanelLeftOpen, Plus,
+  LoaderCircle, PanelLeftOpen, Plus, Maximize2, Minimize2,
 } from 'lucide-react';
+import usePreferences from '../hooks/usePreferences';
 import FormattingToolbar from './FormattingToolbar';
 import DocumentCover from './DocumentCover';
 
@@ -19,23 +20,24 @@ function SaveStatus({ status, onRetry, deleting }) {
 }
 
 export default function Editor({
-  open, mobile, openRef, toggleSidebar, activeNoteId, createdAt,
+  focus, toggleFocus, open, mobile, openRef, toggleSidebar, activeNoteId, createdAt,
   isLoading, loadFailed, retryLoad, saveStatus, onRetry, deleting,
   titleRef, contentRef, title, content, handleTitleChange, handleContentChange,
   handleCreateNote, isCreating,
 }) {
+  const { prefs } = usePreferences();
   const words = content.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
 
   return (
     <main className="editor" inert={mobile && open}>
       <header className="topbar">
-        {!open && (
+        {!open && !focus && (
           <button className="icon-button" ref={openRef} aria-controls="notes-panel"
             aria-expanded={false} aria-label="Open sidebar" onClick={toggleSidebar} title="Open sidebar">
             <PanelLeftOpen />
           </button>
         )}
-        <div className="breadcrumb" aria-label="Location">
+        {!focus && <div className="breadcrumb" aria-label="Location">
           <span className="workspace-label"><FolderOpen /> Workspace</span>
           {activeNoteId && (
             <>
@@ -43,19 +45,29 @@ export default function Editor({
               <span className="truncate current-note">{title || 'Untitled Note'}</span>
             </>
           )}
-        </div>
+        </div>}
         {activeNoteId && (
           <div className="document-info">
-            <span className="word-count">{words} {words === 1 ? 'word' : 'words'}</span>
+            {!focus && (prefs.wordCount || prefs.readingTime) && (
+              <span className="word-count">
+                {prefs.wordCount && <span>{words} {words === 1 ? 'word' : 'words'}</span>}
+                {prefs.readingTime && <span>{Math.ceil(words / 200)} min read</span>}
+              </span>
+            )}
             <SaveStatus status={saveStatus} onRetry={onRetry} deleting={deleting} />
           </div>
         )}
+        <button className="icon-button focus-switch" onClick={toggleFocus}
+          aria-label={focus ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focus}
+          title={focus ? 'Exit focus mode (Esc)' : 'Focus mode (Ctrl+Shift+F)'}>
+          {focus ? <Minimize2 /> : <Maximize2 />}
+        </button>
       </header>
       {activeNoteId ? (
         <>
           <div className="document-scroll" key={activeNoteId}>
             <div className="paper">
-              <DocumentCover noteId={activeNoteId} />
+              {prefs.covers && <DocumentCover noteId={activeNoteId} paused={prefs.reducedMotion || !prefs.animations || focus} />}
               <input ref={titleRef} value={title} readOnly={deleting} className="document-title"
                 onChange={(event) => handleTitleChange(event.target.value)}
                 placeholder="Untitled Note" aria-label="Note title" autoComplete="off" spellCheck="false" />
@@ -67,10 +79,10 @@ export default function Editor({
               )}
               <textarea ref={contentRef} value={content} readOnly={deleting}
                 onChange={(event) => handleContentChange(event.target.value)}
-                placeholder="Start writing..." aria-label="Note content" spellCheck="true" />
+                placeholder="Start writing..." aria-label="Note content" spellCheck={prefs.spellcheck} />
             </div>
           </div>
-          <FormattingToolbar contentRef={contentRef} onChange={handleContentChange} disabled={deleting} />
+          {prefs.toolbar && !focus && <FormattingToolbar contentRef={contentRef} onChange={handleContentChange} disabled={deleting} />}
         </>
       ) : isLoading ? (
         <div className="paper loading-paper" aria-hidden="true">

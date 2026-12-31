@@ -5,6 +5,11 @@ import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import useAutoSave from './hooks/useAutoSave';
 import { clearCoverPreferences } from './hooks/useCoverPreferences';
+import SettingsModal from './components/SettingsModal';
+import { ToastProvider, ToastRegion, useToast, useSaveAlerts } from './components/ToastProvider';
+import usePreferences, { PreferencesProvider } from './hooks/usePreferences';
+import { preferenceStyles } from './preferences.mjs';
+import './settings.css';
 import { API_BASE } from './notesApi.mjs';
 
 const mobileQuery = '(max-width: 767px)';
@@ -15,8 +20,21 @@ function subscribeViewport(update) {
   return () => media.removeEventListener('change', update);
 }
 
-export default function Workspace() {
+export default function Page() {
+  return (
+    <PreferencesProvider>
+      <ToastProvider><Workspace /></ToastProvider>
+    </PreferencesProvider>
+  );
+}
+
+function Workspace() {
+  const { prefs, light } = usePreferences();
+  const notify = useToast();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focus, setFocus] = useState(false);
   const [notes, setNotes] = useState([]);
+  useSaveAlerts(notes);
   const [selectedId, setSelectedId] = useState(null);
   const activeNote = notes.find((note) => note._id === selectedId) ?? notes[0];
   const activeNoteId = activeNote?._id;
@@ -24,10 +42,9 @@ export default function Workspace() {
   const mobile = useSyncExternalStore(subscribeViewport, isMobile, () => false);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const sidebarOpen = mobile ? drawer : !collapsed;
+  const sidebarOpen = !focus && (mobile ? drawer : !collapsed);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [actionError, setActionError] = useState('');
   const openRef = useRef(null);
   const closeRef = useRef(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -57,12 +74,6 @@ export default function Workspace() {
     setIsLoading(true);
     setAttempt((value) => value + 1);
   }
-
-  useEffect(() => {
-    if (!actionError) return;
-    const timeout = setTimeout(() => setActionError(''), 5000);
-    return () => clearTimeout(timeout);
-  }, [actionError]);
 
   useEffect(() => {
     if (activeNoteId && focusAfterCreate.current === activeNoteId) {
@@ -98,7 +109,6 @@ export default function Workspace() {
 
   const handleCreateNote = async () => {
     if (isCreating) return;
-    setActionError('');
     autosave.flush();
     setIsCreating(true);
     try {
@@ -112,16 +122,15 @@ export default function Workspace() {
       focusAfterCreate.current = newNote._id;
       setNotes((prev) => [newNote, ...prev.filter((n) => n._id !== newNote._id)]);
       setActiveNote(newNote);
-      setCollapsed(false);
+      if (!focus) setCollapsed(false);
     } catch {
-      setActionError('Could not create the note. Try again.');
+      notify('error', 'Could not create the note. Try again.');
     } finally {
       setIsCreating(false);
     }
   };
 
   const handleDeleteNote = async (id) => {
-    setActionError('');
     setIsDeleting(id);
     try {
       await autosave.remove(id, async () => {
@@ -129,45 +138,57 @@ export default function Workspace() {
         if (!res.ok) throw new Error('Failed to delete note');
       });
       clearCoverPreferences(id);
+      notify('deletions', 'Note deleted');
       setNotes((prev) => prev.filter((n) => n._id !== id));
       setSelectedId((current) => current === id ? null : current);
     } catch {
-      setActionError('Could not delete the note. Try again.');
+      notify('error', 'Could not delete the note. Try again.');
     } finally {
       setIsDeleting(null);
     }
   };
 
-  const onToggle = useEffectEvent((escape) => {
-    if (!escape || sidebarOpen) toggleSidebar();
+  const handleShortcut = useEffectEvent((event) => {
+    if (settingsOpen || event.defaultPrevented || event.isComposing || event.altKey) return;
+    const mod = event.metaKey || event.ctrlKey;
+    const key = event.key.toLowerCase();
+    if (key === 'escape') {
+      if (focus) setFocus(false);
+      else if (sidebarOpen) toggleSidebar();
+      return;
+    }
+    if (!mod) return;
+    let action;
+    if (key === ',' && !event.shiftKey) action = () => setSettingsOpen(true);
+    if (key === 'f' && event.shiftKey) action = () => setFocus(!focus);
+    if (key === 'n' && !event.shiftKey) action = handleCreateNote;
+    if (key === 'b' && !event.shiftKey && !focus) action = toggleSidebar;
+    if (action) {
+      event.preventDefault();
+      if (!event.repeat) action();
+    }
   });
-  const onCreateShortcut = useEffectEvent(() => handleCreateNote());
 
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'n') {
-        e.preventDefault();
-        onCreateShortcut();
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'b') {
-        e.preventDefault();
-        onToggle(false);
-      }
-      if (e.key === 'Escape') {
-        onToggle(true);
-      }
-    };
+    const handleKeyDown = (event) => handleShortcut(event);
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
   return (
-    <div className="workspace" data-open={sidebarOpen}>
+    <div className="workspace" data-open={sidebarOpen} data-focus={focus}
+      data-theme={light ? 'light' : 'dark'} data-density={prefs.density}
+      data-motion={!prefs.reducedMotion} data-animations={prefs.animations}
+      style={preferenceStyles(prefs, light)}>
+      {settingsOpen ? (
+        <SettingsModal onClose={() => setSettingsOpen(false)} notes={notes}
+          active={activeNote} unavailable={isLoading || loadFailed} />
+      ) : <ToastRegion />}
       {mobile && sidebarOpen && (
         <div className="scrim" aria-hidden="true" onClick={toggleSidebar} />
       )}
-      {actionError && <div className="action-error" role="alert">{actionError}</div>}
       <Sidebar
+        onSettings={() => setSettingsOpen(true)}
         closeRef={closeRef}
         loadFailed={loadFailed}
         retryLoad={retryLoad}
@@ -186,6 +207,8 @@ export default function Workspace() {
       <Editor
         open={sidebarOpen}
         mobile={mobile}
+        focus={focus}
+        toggleFocus={() => setFocus(!focus)}
         openRef={openRef}
         toggleSidebar={toggleSidebar}
         isLoading={isLoading}
