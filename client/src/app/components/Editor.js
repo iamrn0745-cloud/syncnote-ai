@@ -3,6 +3,7 @@ import {
   LoaderCircle, PanelLeftOpen, Plus,
 } from 'lucide-react';
 import FormattingToolbar from './FormattingToolbar';
+import DocumentCover from './DocumentCover';
 
 function SaveStatus({ status, onRetry, deleting }) {
   return (
@@ -52,19 +53,22 @@ export default function Editor({
       </header>
       {activeNoteId ? (
         <>
-          <div className="paper" key={activeNoteId}>
-            <input ref={titleRef} value={title} readOnly={deleting} className="document-title"
-              onChange={(event) => handleTitleChange(event.target.value)}
-              placeholder="Untitled Note" aria-label="Note title" autoComplete="off" spellCheck="false" />
-            {createdAt && (
-              <time className="created-date" dateTime={createdAt}>
-                <CalendarDays size={14} />
-                {new Date(createdAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-              </time>
-            )}
-            <textarea ref={contentRef} value={content} readOnly={deleting}
-              onChange={(event) => handleContentChange(event.target.value)}
-              placeholder="Start writing..." aria-label="Note content" spellCheck="true" />
+          <div className="document-scroll" key={activeNoteId}>
+            <div className="paper">
+              <DocumentCover noteId={activeNoteId} />
+              <input ref={titleRef} value={title} readOnly={deleting} className="document-title"
+                onChange={(event) => handleTitleChange(event.target.value)}
+                placeholder="Untitled Note" aria-label="Note title" autoComplete="off" spellCheck="false" />
+              {createdAt && (
+                <time className="created-date" dateTime={createdAt}>
+                  <CalendarDays size={14} />
+                  {new Date(createdAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                </time>
+              )}
+              <textarea ref={contentRef} value={content} readOnly={deleting}
+                onChange={(event) => handleContentChange(event.target.value)}
+                placeholder="Start writing..." aria-label="Note content" spellCheck="true" />
+            </div>
           </div>
           <FormattingToolbar contentRef={contentRef} onChange={handleContentChange} disabled={deleting} />
         </>

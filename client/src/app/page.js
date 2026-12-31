@@ -4,6 +4,7 @@ import { useState, useEffect, useEffectEvent, useRef, useSyncExternalStore } fro
 import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import useAutoSave from './hooks/useAutoSave';
+import { clearCoverPreferences } from './hooks/useCoverPreferences';
 import { API_BASE } from './notesApi.mjs';
 
 const mobileQuery = '(max-width: 767px)';
@@ -127,6 +128,7 @@ export default function Workspace() {
         const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
         if (!res.ok) throw new Error('Failed to delete note');
       });
+      clearCoverPreferences(id);
       setNotes((prev) => prev.filter((n) => n._id !== id));
       setSelectedId((current) => current === id ? null : current);
     } catch {
